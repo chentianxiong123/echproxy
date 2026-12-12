@@ -1,0 +1,35 @@
+# Changelog
+
+本文件记录 echproxy 的重要变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
+
+## [Unreleased]
+
+### 固定（Fixed）
+- **DNS 压缩指针循环 → 栈溢出崩溃节点**：`readDNSName` 的 `visited` map 原来在**每次递归调用内新建**，自检形同虚设；畸形 DNS 响应（指针自指/互指）会无限递归 → `fatal error: stack overflow` → 节点进程崩溃。修复：`visited` 跨递归共享
+- **SVCB 压缩指针 → ECH 漏检**：解析 HTTPS(SVCB) 记录时只把 `rdata` 切片传给 name 解析器，而 SVCB 的 target name 若是压缩指针，其偏移**相对整个 DNS 消息** → 在切片内解析越界 → 整条记录被静默跳过 → 拿不到 ECH 配置（节点会降级成明文 SNI，随即被 SNI 阻断）。修复：以整个响应为缓冲区解析 name，再把位置换算回 rdata 内偏移
+
+### 新增（Added）
+- **站点访问方式嗅探器** `cmd/sniff`：输出每站的 ECH 支持、直连/代理可达性、挑战类型（metarefresh / pow / captcha / none）与推荐方式（`ech+moli` / `mihomo` / `direct` / `blocked`）；支持 `-json` 输出供 mysearch 导入
+- **绝对 URI 正向代理**：客户端发 `GET https://host/path`，节点内部 DoH+ECH 抓取后返回（Node/Bun fetch 可直接用，无需信任本地 CA）
+- **多 DoH 端点**：`-doh` 可逗号分隔多个，查询失败自动切换（附失败计数）
+- **ECH 兜底** `-ech-fallback`：带 ECH 全 IP 失败时降级明文 SNI TLS
+- **DoH 负缓存**：空结果缓存 60s，避免对不存在域名反复往返
+- **并发限流** `-max-concurrent`：信号量控制并发上游请求
+- **管理端点**：`GET /healthz`（含 DoH 端点/失败计数/指纹模式）、`GET /ca.pem`（CA 下载）
+- **工程链**：Makefile、systemd user 单元、Dockerfile（含 HEALTHCHECK）、CI workflow、README 部署段
+- **测试**：12 个用例（DNS 解析/指针循环/SVCB ECH/多端点轮换/失败计数/ALPN 强制/信号量/CA 路径）
+
+### 变更（Changed）
+- 三种代理模式并存：CONNECT 隧道（浏览器）、绝对 URI（Node/Bun fetch）、SOCKS5（curl `--socks5-hostname`）
+- CA 持久化于 `run/ca.pem` + `run/ca-key.pem`，重启不换 CA（客户端无需重新信任）
+
+### 安全（Security）
+- **CA 私钥曾误提交进 Git 历史**：已停止跟踪 `run/` + `git filter-repo` 清历史 + 强推 + **轮换 CA**（旧私钥作废）
+
+## [0.1.0] — 2026-12-12
+
+### 新增（Added）
+- 初始版本：DoH 解析真实 IP + ECH 加密 SNI + uTLS 浏览器指纹（chrome/firefox）+ h2 上游连接池
+
+[Unreleased]: https://github.com/chentianxiong123/echproxy/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/chentianxiong123/echproxy/releases/tag/v0.1.0
