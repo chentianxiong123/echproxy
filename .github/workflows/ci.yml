@@ -54,7 +54,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [linux-amd64, linux-arm64]
+        include:
+          - goos: linux
+            goarch: amd64
+          - goos: linux
+            goarch: arm64
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -63,11 +67,11 @@ jobs:
           cache: true
       - name: build
         env:
-          GOOS: ${{ matrix.target }}
-          GOARCH: ${{ matrix.target }}
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: '0'
-        run: go build -ldflags "-X main.version=${{ github.sha }}" -o echproxy-${{ matrix.target }} ./cmd/echproxy
+        run: go build -ldflags "-X main.version=${{ github.sha }}" -o echproxy-${{ matrix.goos }}-${{ matrix.goarch }} ./cmd/echproxy
       - uses: actions/upload-artifact@v4
         with:
-          name: echproxy-${{ matrix.target }}
-          path: echproxy-${{ matrix.target }}
+          name: echproxy-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: echproxy-${{ matrix.goos }}-${{ matrix.goarch }}
