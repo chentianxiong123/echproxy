@@ -11,7 +11,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X main.version=$(VERSION)
 GO      ?= go
 
-.PHONY: all build test e2e vet fmt fmt-check check clean run release docker help
+.PHONY: all build test e2e verify-deploy verify-deploy-clone vet fmt fmt-check check clean run release docker help
 
 all: build
 
@@ -44,6 +44,14 @@ clean:
 e2e:
 	@command -v node >/dev/null 2>&1 || { echo "需要 node"; exit 1; }
 	node e2e/proxy-smoke.mjs http://127.0.0.1:10090
+
+## verify-deploy: 部署链路验收（复制/克隆 → 构建 → systemd 拉起 → 崩溃恢复）
+verify-deploy:
+	./deploy/scripts/verify-deploy.sh
+
+## verify-deploy-clone: 同上，但从 GitHub 重新克隆
+verify-deploy-clone:
+	./deploy/scripts/verify-deploy.sh --clone
 
 ## run: 本地启动节点
 run: build

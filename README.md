@@ -133,6 +133,17 @@ tls: invalid signature by the server certificate: ECDSA verification failure
 
 > ECH 仍是首选（对 SNI 阻断的站必需），兜底只在 ECH 确实失败时触发，不影响正常路径。
 
+### 部署链路验收
+
+```bash
+make verify-deploy          # 用本地仓库副本
+make verify-deploy-clone    # 从 GitHub 重新克隆（最接近新机器）
+```
+
+全程真跑：复制/克隆 → 构建（版本注入）→ systemd 单元路径注入 → `systemctl --user start` →
+`/healthz` → **杀进程验证自动重启**。脚本自带清理（停服务、删单元、删临时目录），
+检测到已有同名单元会拒绝执行（避免误伤正在用的服务）。
+
 ### 协议级 e2e 测试
 
 ```bash
