@@ -13,6 +13,10 @@
 - **DoH 返回污染 IP 导致 502**：部分 DoH 端点给 example.com 返回 `162.159.160.x` 等非真实边缘节点（系统 DNS 是 `104.20.23.154`），节点正确拒绝伪造证书但整站不可用。修复：新增 `-dns-fallback`（默认开启）—— DoH 的 IP 全握手失败时用系统 DNS 解析的 IP 再试一轮
 
 ### 新增（Added）
+- **嗅探器探测改用搜索页**（`/search?q=probe` 而非首页）：挑战只在具体请求上触发（实测 Anubis 首页 200、搜索页 202），探首页会漏判挑战类型
+- **嗅探器挑战检测不再只在 HTTP 200 时做**：Anubis 挑战页返回 202
+- **嗅探器识别 Anubis v1.2x PoW**：按 `anubis_challenge` / `anubis_version` 特征识别（新版本已无 "working on the proof" 文案）
+- **嗅探器把 blocked 的站也写进标注文件**：省略会让 mysearch 沿用旧的乐观标注
 - **系统 DNS 兜底** `-dns-fallback`：应对 DoH 端点返回被审查/污染的假 IP
 - **协议级 e2e 测试** `e2e/proxy-smoke.mjs`：`/healthz`、`/ca.pem`、绝对 URI 代理、CONNECT 隧道 + TLS 校验、SOCKS5 握手；CI 里会起临时节点跑
 - **嗅探器输出 mysearch 标注文件** `sniff -annotations`：格式为 `{"url":{"mode","note"}}`，mysearch 直接消费（优先于内置标注，5 分钟生效）

@@ -103,9 +103,8 @@ func main() {
 		// mysearch 可直接消费的标注格式：{"https://host": {"mode":"...","note":"..."}}
 		anno := map[string]map[string]string{}
 		for _, r := range results {
-			if r.Recommended == "blocked" {
-				continue // 不可用的站不标注（mysearch 默认按 direct 处理即可）
-			}
+			// blocked 也要写进去：省略会让 mysearch 沿用旧的乐观标注
+			// （例如"metarefresh 可过"，实际站点已换成 PoW 版）。
 			note := r.Challenge
 			if r.Direct != "" && r.Proxied != "" {
 				note = fmt.Sprintf("%s；直连: %s；代理: %s", r.Challenge, r.Direct, r.Proxied)
@@ -157,8 +156,13 @@ func sniffOne(raw string) Result {
 	}
 	// 1) ECH 支持：查 DoH HTTPS 记录（type=65）有没有 ech 参数（key=5）
 	r.HasECH = hasECH(host)
+	// 探测 URL 用搜索路径而不是首页：很多站的挑战只在具体请求上触发
+	// （实测 Anubis：首页 200 正常，/search?q=... 返回 202 挑战页），
+	// 探测首页会漏判挑战类型。
+	probeURL := searchProbeURL(raw)
+
 	// 2) 直连探测
-	st, body, el, err := probe(raw, "")
+	st, body, el, err := probe(probeURL, "")
 	r.Direct = describe(st, body, err)
 	r.Status, r.ElapsedMs = st, el
 	if err == nil {
@@ -168,12 +172,15 @@ func sniffOne(raw string) Result {
 	// 3) 代理探测
 	proxyOK := false
 	if *proxyURL != "" {
-		st2, body2, _, err2 := probe(raw, *proxyURL)
+		st2, body2, _, err2 := probe(probeURL, *proxyURL)
 		r.Proxied = describe(st2, body2, err2)
 		// 200 才算可用；202/429/403 都是"连上了但被拒"，不算可用
 		proxyOK = err2 == nil && st2 == 200
-		if proxyOK && r.Challenge == "none" {
-			r.Challenge = detectChallenge(body2)
+		// 挑战页通常返回 202（Anubis），所以检测挑战类型不能只看 200
+		if err2 == nil {
+			if c := detectChallenge(body2); c != "none" {
+				r.Challenge = c
+			}
 		}
 	}
 	// 4) 定级：直连能用最省事；否则看代理；再否则看是否有 ECH（需自行配 echproxy 出口）
@@ -232,6 +239,16 @@ func probe(rawURL, proxy string) (int, string, int64, error) {
 	return resp.StatusCode, string(body), el, nil
 }
 
+// searchProbeURL 把站点 URL 转成搜索页 URL（/search?q=probe）。
+// SearXNG 系实例统一是 /search?q=；其它站退回原 URL。
+func searchProbeURL(raw string) string {
+	u := strings.TrimRight(raw, "/")
+	if strings.Contains(u, "?") {
+		return u
+	}
+	return u + "/search?q=probe"
+}
+
 func describe(status int, body string, err error) string {
 	if err != nil {
 		return "fail: " + err.Error()
@@ -257,6 +274,10 @@ func detectChallenge(body string) string {
 	switch {
 	case strings.Contains(l, "pass-challenge") && strings.Contains(l, "anubis"):
 		return "metarefresh"
+	// Anubis v1.2x 的 PoW 版：页面带 anubis_challenge / difficulty / algorithm
+	// （旧版的 "working on the proof" 文案在新版已不再出现）
+	case strings.Contains(l, "anubis_challenge"), strings.Contains(l, "anubis_version"):
+		return "pow"
 	case strings.Contains(l, "working on the proof"), strings.Contains(l, "hashes checked"):
 		return "pow"
 	case strings.Contains(l, "captcha"), strings.Contains(l, "just a moment"), strings.Contains(l, "安全验证"):
