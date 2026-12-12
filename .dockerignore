@@ -1,0 +1,18 @@
+# 构建产物与运行时文件（含 CA 私钥）
+run/
+dist/
+*.pem
+*.log
+*.pid
+
+# 版本控制与 CI
+.git/
+.github/
+
+# 文档
+*.md
+!README.md
+
+# 编辑器
+.vscode/
+.idea/
