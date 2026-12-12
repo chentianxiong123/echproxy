@@ -91,6 +91,37 @@ err := echproxy.Run(cfg) // 阻塞运行
 实测（searx.oloke.xyz，metarefresh）：纯 HTTP 拿 cookie → `moli --cookie <auth>` 搜 → 10 条结果 ✅；
 curl 带同一 cookie → 429 ❌ —— 证明第二道门是**指纹**，不是 cookie 本身。
 
+## 部署
+
+```bash
+# 构建（产出 run/echproxy 与 run/sniff）
+make build
+
+# systemd（user 级）
+cp deploy/systemd/echproxy.service ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now echproxy
+
+# Docker
+docker build -t echproxy:latest .
+docker run -d -p 127.0.0.1:10090:10090 -v $(pwd)/run:/app/run echproxy:latest
+```
+
+客户端（moli 等）使用：
+
+```bash
+moli fetch --http-proxy http://127.0.0.1:10090 --ca-cert run/ca.pem <url>
+```
+
+CA 持久化在 `run/ca.pem`（重启不换 CA）；也可 `curl http://127.0.0.1:10090/ca.pem -o run/ca.pem` 下载分发。
+
+### 嗅探器：判断站点适合哪种访问方式
+
+```bash
+./run/sniff -list instances.txt -proxy http://127.0.0.1:10090 -ca run/ca.pem -json out.json
+```
+
+输出每站的 ECH 支持、直连/代理可达性、挑战类型与推荐方式（`ech+moli` / `mihomo` / `direct` / `blocked`）。
+
 ## 已知局限
 
 - **站点必须支持 ECH**（DoH HTTPS 记录含 `ech=` 参数）。无 ECH 的站只能连上但拿不到加密 SNI；纯 TLS 指纹风控的站可能仍拦。

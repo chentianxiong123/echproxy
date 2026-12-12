@@ -370,8 +370,13 @@ func dohQuery(r *dohResolver, name string, qtype uint16) ([]byte, error) {
 // ---------------- DoH ----------------
 
 func readDNSName(b []byte, off int) (string, int, error) {
+	return readDNSNameVisited(b, off, map[int]bool{})
+}
+
+// readDNSNameVisited 解析 DNS 名称（支持压缩指针）。
+// visited 必须跨递归共享，否则自指/互指指针会无限递归 → 栈溢出崩溃节点。
+func readDNSNameVisited(b []byte, off int, visited map[int]bool) (string, int, error) {
 	var parts []string
-	visited := map[int]bool{}
 	for {
 		if off >= len(b) {
 			return "", 0, fmt.Errorf("dns name overrun")
@@ -386,7 +391,7 @@ func readDNSName(b []byte, off int) (string, int, error) {
 				return "", 0, fmt.Errorf("dns pointer loop")
 			}
 			visited[ptr] = true
-			part, _, err := readDNSName(b, ptr)
+			part, _, err := readDNSNameVisited(b, ptr, visited)
 			if err != nil {
 				return "", 0, err
 			}
@@ -444,17 +449,23 @@ func parseDNS(resp []byte) (ips []string, ech []byte) {
 			break
 		}
 		rdata := resp[off : off+rdlen]
+		rdataStart := off
 		off += rdlen
 		if rtype == 1 && rdlen == 4 {
 			ips = append(ips, net.IP(rdata).String())
 		}
 		if rtype == 65 && rdlen > 6 { // HTTPS / SVCB
-			p := 2 // priority
-			_, p2, err := readDNSName(rdata, p)
+			// SVCB rdata 里的 target name 若是压缩指针，其目标偏移是**相对整个 DNS 消息**的；
+			// 只在 rdata 切片里解析会越界 → 整条记录被跳过 → ECH 漏检（节点静默降级为明文 SNI）。
+			// 因此这里以整个 resp 为缓冲区、以 rdata 起始偏移解析 name，再把位置换算回 rdata 内偏移。
+			_, pAbs, err := readDNSName(resp, rdataStart+2)
 			if err != nil {
 				continue
 			}
-			p = p2
+			p := pAbs - rdataStart
+			if p < 2 || p > len(rdata) {
+				continue
+			}
 			for p+4 <= len(rdata) {
 				key := binary.BigEndian.Uint16(rdata[p : p+2])
 				vlen := int(binary.BigEndian.Uint16(rdata[p+2 : p+4]))

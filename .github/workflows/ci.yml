@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+          cache: true
+      - name: gofmt check
+        run: |
+          out=$(gofmt -l $(find . -name '*.go'))
+          if [ -n "$out" ]; then echo "需要 gofmt:"; echo "$out"; exit 1; fi
+      - name: go vet
+        run: go vet ./...
+      - name: go test
+        run: go test ./...
+
+  build:
+    needs: check
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [linux-amd64, linux-arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+          cache: true
+      - name: build
+        env:
+          GOOS: ${{ matrix.target }}
+          GOARCH: ${{ matrix.target }}
+          CGO_ENABLED: '0'
+        run: go build -ldflags "-X main.version=${{ github.sha }}" -o echproxy-${{ matrix.target }} ./cmd/echproxy
+      - uses: actions/upload-artifact@v4
+        with:
+          name: echproxy-${{ matrix.target }}
+          path: echproxy-${{ matrix.target }}

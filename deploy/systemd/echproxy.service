@@ -1,0 +1,19 @@
+[Unit]
+Description=echproxy — ECH 出口节点（DoH 解析 + ECH 加密 SNI + 浏览器指纹）
+Documentation=https://github.com/chentianxiong123/echproxy
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=%i
+WorkingDirectory=%h/echproxy
+ExecStart=%h/echproxy/run/echproxy -listen 127.0.0.1:10090 -fingerprint chrome -ca %h/echproxy/run/ca.pem -max-concurrent 32
+Restart=always
+RestartSec=3
+MemoryMax=512M
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target
