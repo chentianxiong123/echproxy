@@ -21,6 +21,9 @@ import (
 	"github.com/chentianxiong123/echproxy"
 )
 
+// version 构建版本（make/release 用 -ldflags "-X main.version=..." 注入）
+var version = "dev"
+
 type dohList []string
 
 func (d *dohList) String() string { return strings.Join(*d, ",") }
@@ -52,5 +55,6 @@ func main() {
 		cfg.DoHURLs = doh
 	}
 
+	echproxy.BuildVersion = version
 	log.Fatal(echproxy.Run(cfg))
 }

@@ -48,6 +48,9 @@ import (
 	"golang.org/x/net/http2"
 )
 
+// BuildVersion 构建版本，由 cmd 注入（-ldflags "-X main.version=..." → 这里）。
+var BuildVersion = "dev"
+
 // Config 出口节点配置
 type Config struct {
 	ListenAddr string // 监听地址，如 127.0.0.1:10090
@@ -993,6 +996,7 @@ func (ca *localCA) serve(conn net.Conn) {
 	if req.Method == http.MethodGet && req.URL.Path == "/healthz" {
 		info := map[string]any{
 			"ok":           true,
+			"version":      BuildVersion,
 			"fingerprint":  ca.fingerprint,
 			"uptime_sec":   int64(time.Since(ca.startedAt).Seconds()),
 			"doh":          ca.resolver.endpoints(),
@@ -1305,8 +1309,8 @@ func Run(cfg Config) error {
 		return fmt.Errorf("listen: %w", err)
 	}
 	// SOCKS5 同端口复用同一 Listener（靠 serve 首字节分流），SocksListen 非空才单独开
-	log.Printf("echproxy listening on %s (DoH: %v, fingerprint: %s, maxConcurrent=%d, echFallback=%v, socks=%q)",
-		cfg.ListenAddr, r.endpoints(), cfg.Fingerprint, cfg.MaxConcurrent, cfg.ECHFallback, cfg.SocksListen)
+	log.Printf("echproxy %s listening on %s (DoH: %v, fingerprint: %s, maxConcurrent=%d, echFallback=%v, socks=%q)",
+		BuildVersion, cfg.ListenAddr, r.endpoints(), cfg.Fingerprint, cfg.MaxConcurrent, cfg.ECHFallback, cfg.SocksListen)
 	if cfg.SocksListen != "" {
 		sln, serr := net.Listen("tcp", cfg.SocksListen)
 		if serr != nil {

@@ -26,6 +26,22 @@ jobs:
         run: go vet ./...
       - name: go test
         run: go test ./...
+      - name: systemd 单元模板可渲染（占位符替换后能被 systemd 解析）
+        run: |
+          tmp=$(mktemp -d)
+          sed -e "s|@ECH_DIR@|$PWD|g" deploy/systemd/echproxy.service > "$tmp/echproxy.service"
+          if command -v systemd-analyze >/dev/null 2>&1; then
+            systemd-analyze verify "$tmp/echproxy.service"
+          else
+            echo "systemd-analyze 不可用，跳过"
+          fi
+      - name: 版本号可注入
+        run: |
+          go build -ldflags "-X main.version=ci-test" -o /tmp/echproxy ./cmd/echproxy
+          if ! go tool nm /tmp/echproxy | grep -q "main.version"; then
+            echo "::error::main.version 符号不存在，-ldflags 注入会静默失效"
+            exit 1
+          fi
 
   build:
     needs: check

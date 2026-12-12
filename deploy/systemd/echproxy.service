@@ -6,9 +6,8 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=%i
-WorkingDirectory=%h/echproxy
-ExecStart=%h/echproxy/run/echproxy -listen 127.0.0.1:10090 -fingerprint chrome -ca %h/echproxy/run/ca.pem -max-concurrent 32
+WorkingDirectory=@ECH_DIR@
+ExecStart=@ECH_DIR@/run/echproxy -listen 127.0.0.1:10090 -fingerprint chrome -ca @ECH_DIR@/run/ca.pem -max-concurrent 32
 Restart=always
 RestartSec=3
 MemoryMax=512M
