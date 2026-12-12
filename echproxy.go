@@ -76,19 +76,32 @@ type Config struct {
 	ECHFallback bool
 	// MaxConcurrent 并发上游请求上限（信号量），0=不限。自用低频场景建议 8~32 防打满 CPU。
 	MaxConcurrent int
+	// DNSFallback DoH 返回的 IP 全部握手失败时，用系统 DNS 再解析一轮重试。
+	//
+	// 为什么需要：部分 DoH 端点会返回被审查/污染的假 IP（实测某端点给 example.com
+	// 返回 162.159.160.x 等非真实边缘节点，握手时证书签名校验失败）。
+	// 节点拒绝伪造证书是正确的安全行为，但会导致整站不可用；
+	// 系统 DNS 在部分网络环境下反而是正确的，用作最后兜底可显著提升可用性。
+	// 默认开启；用 -dns-fallback=false 关闭。
+	DNSFallback bool
 }
 
 // DefaultConfig 返回默认配置
 func DefaultConfig() Config {
 	return Config{
-		ListenAddr:    "127.0.0.1:10090",
-		DoHURL:        "https://edge.1molchuan.top/linuxdo",
-		CAPath:        "/tmp/echproxy/ca.pem",
-		CAKeyPath:     "",
-		Fingerprint:   "stdlib",
-		SocksListen:   "",
-		ECHFallback:   false,
+		ListenAddr:  "127.0.0.1:10090",
+		DoHURL:      "https://edge.1molchuan.top/linuxdo",
+		CAPath:      "/tmp/echproxy/ca.pem",
+		CAKeyPath:   "",
+		Fingerprint: "stdlib",
+		SocksListen: "",
+		// ECH 兜底默认开启：uTLS v1.8.2 + Go 1.26 下，部分 ECH provider
+		// （实测 Cloudflare 的 cloudflare-ech.com）证书验证会失败
+		// （ECDSA verification failure），且 uTLS 在该路径忽略 InsecureSkipVerify。
+		// 不兜底会让这些站整体不可用；兜底后降级明文 SNI 仍可达。
+		ECHFallback:   true,
 		MaxConcurrent: 0,
+		DNSFallback:   true,
 	}
 }
 
@@ -120,20 +133,21 @@ type localCA struct {
 	pool        *h2Pool
 	fingerprint string
 	echFallback bool
+	dnsFallback bool
 	sem         chan struct{} // 并发上游上限（nil=不限）
 	startedAt   time.Time
 }
 
 // loadOrCreateCA 优先复用磁盘上的 CA（证书+私钥同时存在），否则生成新 CA 并写盘。
-func loadOrCreateCA(certPath, keyPath string, r *dohResolver, fingerprint string, echFallback bool, maxConcurrent int) (*localCA, error) {
-	if c, err := loadCA(certPath, keyPath, r, fingerprint, echFallback, maxConcurrent); err == nil {
+func loadOrCreateCA(certPath, keyPath string, r *dohResolver, fingerprint string, echFallback, dnsFallback bool, maxConcurrent int) (*localCA, error) {
+	if c, err := loadCA(certPath, keyPath, r, fingerprint, echFallback, dnsFallback, maxConcurrent); err == nil {
 		log.Printf("local CA loaded from %s (key %s)", certPath, keyPath)
 		return c, nil
 	}
-	return createCA(certPath, keyPath, r, fingerprint, echFallback, maxConcurrent)
+	return createCA(certPath, keyPath, r, fingerprint, echFallback, dnsFallback, maxConcurrent)
 }
 
-func loadCA(certPath, keyPath string, r *dohResolver, fingerprint string, echFallback bool, maxConcurrent int) (*localCA, error) {
+func loadCA(certPath, keyPath string, r *dohResolver, fingerprint string, echFallback, dnsFallback bool, maxConcurrent int) (*localCA, error) {
 	certPEM, err := os.ReadFile(certPath)
 	if err != nil {
 		return nil, err
@@ -158,10 +172,10 @@ func loadCA(certPath, keyPath string, r *dohResolver, fingerprint string, echFal
 	if err != nil {
 		return nil, err
 	}
-	return &localCA{cert: cert, key: key, der: certBlock.Bytes, resolver: r, pool: newH2Pool(), fingerprint: fingerprint, echFallback: echFallback, sem: mkSem(maxConcurrent), startedAt: time.Now()}, nil
+	return &localCA{cert: cert, key: key, der: certBlock.Bytes, resolver: r, pool: newH2Pool(), fingerprint: fingerprint, echFallback: echFallback, dnsFallback: dnsFallback, sem: mkSem(maxConcurrent), startedAt: time.Now()}, nil
 }
 
-func createCA(path, keyPath string, r *dohResolver, fingerprint string, echFallback bool, maxConcurrent int) (*localCA, error) {
+func createCA(path, keyPath string, r *dohResolver, fingerprint string, echFallback, dnsFallback bool, maxConcurrent int) (*localCA, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, err
@@ -199,7 +213,7 @@ func createCA(path, keyPath string, r *dohResolver, fingerprint string, echFallb
 		return nil, err
 	}
 	log.Printf("local CA created: cert=%s key=%s", path, keyPath)
-	return &localCA{cert: cert, key: key, der: der, resolver: r, pool: newH2Pool(), fingerprint: fingerprint, echFallback: echFallback, sem: mkSem(maxConcurrent), startedAt: time.Now()}, nil
+	return &localCA{cert: cert, key: key, der: der, resolver: r, pool: newH2Pool(), fingerprint: fingerprint, echFallback: echFallback, dnsFallback: dnsFallback, sem: mkSem(maxConcurrent), startedAt: time.Now()}, nil
 }
 
 func (ca *localCA) leaf(host string) (*tls.Certificate, error) {
@@ -600,7 +614,7 @@ func utlsForceALPN(exts []utls.TLSExtension, alpn []string) []utls.TLSExtension 
 
 // dialECH 用 DoH 解析真实 IP + ECH 握手，连到目标站。
 // fingerprint 为 "chrome"/"firefox" 时用 uTLS 伪装浏览器 TLS 指纹。
-func dialECH(r *dohResolver, t dialTarget, fingerprint string, echFallback bool) (net.Conn, bool, error) {
+func dialECH(r *dohResolver, t dialTarget, fingerprint string, echFallback, dnsFallback bool) (net.Conn, bool, error) {
 	domain := t.host
 	port := t.port
 	if port == "" {
@@ -645,7 +659,43 @@ func dialECH(r *dohResolver, t dialTarget, fingerprint string, echFallback bool)
 			lastErr = derr
 		}
 	}
+	// 系统 DNS 兜底：DoH 给的 IP 全失败（常见于 DoH 端点返回被污染的假 IP），
+	// 用系统解析器再取一轮 IP 重试。系统 DNS 在部分网络下反而是正确的。
+	if dnsFallback {
+		if sysIPs, serr := systemResolveIPs(domain); serr == nil && len(sysIPs) > 0 {
+			log.Printf("[dial] %s: DoH IPs all failed, retry with system DNS: %v", domain, sysIPs)
+			for _, ip := range sysIPs {
+				conn, accepted, derr := dialOneECH(domain, ip, port, ech, fingerprint)
+				if derr == nil {
+					return conn, accepted, nil
+				}
+				lastErr = derr
+				log.Printf("[dial] %s (sysdns %s:%s) failed: %v", domain, ip, port, derr)
+			}
+		}
+	}
 	return nil, false, fmt.Errorf("all IPs failed for %s: %w", domain, lastErr)
+}
+
+// systemResolveIPs 用系统 DNS 解析 A 记录（兜底用；失败返回空）
+func systemResolveIPs(domain string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	addrs, err := net.DefaultResolver.LookupIPAddr(ctx, domain)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, a := range addrs {
+		ip := a.IP.String()
+		if a.IP.To4() == nil || seen[ip] { // 只要 IPv4
+			continue
+		}
+		seen[ip] = true
+		out = append(out, ip)
+	}
+	return out, nil
 }
 
 // dialOneECH 对单个 IP 做一次 TLS/ECH 握手
@@ -713,7 +763,7 @@ func dialOneECH(domain, ip, port string, ech []byte, fingerprint string) (net.Co
 }
 
 // forwardUpstream 把客户端请求用 ECH 转发到目标站，返回原始响应字节
-func forwardUpstream(r *dohResolver, pool *h2Pool, fingerprint string, echFallback bool, method string, t dialTarget, path string, hdr http.Header, body []byte) ([]byte, error) {
+func forwardUpstream(r *dohResolver, pool *h2Pool, fingerprint string, echFallback, dnsFallback bool, method string, t dialTarget, path string, hdr http.Header, body []byte) ([]byte, error) {
 	host := t.host
 
 	// 池优先（仅 https + uTLS 指纹模式）：命中缓存的 h2 Transport 直接发请求，
@@ -737,7 +787,7 @@ func forwardUpstream(r *dohResolver, pool *h2Pool, fingerprint string, echFallba
 		// http 目标：明文 TCP（无 TLS/ECH），仍经 DoH 用真实 IP
 		conn, err = dialPlain(r, host, t.port)
 	} else {
-		conn, accepted, err = dialECH(r, t, fingerprint, echFallback)
+		conn, accepted, err = dialECH(r, t, fingerprint, echFallback, dnsFallback)
 	}
 	if err != nil {
 		return nil, err
@@ -941,7 +991,7 @@ func (ca *localCA) servePlain(w http.ResponseWriter, req *http.Request, target *
 	if req.Body != nil {
 		body, _ = io.ReadAll(io.LimitReader(req.Body, 32<<20))
 	}
-	raw, err := forwardUpstream(ca.resolver, ca.pool, ca.fingerprint, ca.echFallback, req.Method, dialTarget{host: host, port: port, scheme: target.Scheme}, path, req.Header, body)
+	raw, err := forwardUpstream(ca.resolver, ca.pool, ca.fingerprint, ca.echFallback, ca.dnsFallback, req.Method, dialTarget{host: host, port: port, scheme: target.Scheme}, path, req.Header, body)
 	if err != nil {
 		log.Printf("[proxy] fetch failed %s %s: %v", req.Method, target, err)
 		http.Error(w, "echproxy fetch failed: "+err.Error(), http.StatusBadGateway)
@@ -1077,7 +1127,7 @@ func (ca *localCA) serve(conn net.Conn) {
 		if creq.Body != nil {
 			body, _ = io.ReadAll(io.LimitReader(creq.Body, 32<<20))
 		}
-		raw, err := forwardUpstream(ca.resolver, ca.pool, ca.fingerprint, ca.echFallback, creq.Method, dialTarget{host: host, port: port}, path, creq.Header, body)
+		raw, err := forwardUpstream(ca.resolver, ca.pool, ca.fingerprint, ca.echFallback, ca.dnsFallback, creq.Method, dialTarget{host: host, port: port}, path, creq.Header, body)
 		if err != nil {
 			log.Printf("[mitm] upstream failed: %v", err)
 			fmt.Fprintf(tconn, "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
@@ -1206,7 +1256,7 @@ func (ca *localCA) serveSocks5Conn(conn net.Conn) {
 		if creq.Body != nil {
 			body, _ = io.ReadAll(io.LimitReader(creq.Body, 32<<20))
 		}
-		raw, err := forwardUpstream(ca.resolver, ca.pool, ca.fingerprint, ca.echFallback, creq.Method, dialTarget{host: host, port: port, scheme: "http"}, path, creq.Header, body)
+		raw, err := forwardUpstream(ca.resolver, ca.pool, ca.fingerprint, ca.echFallback, ca.dnsFallback, creq.Method, dialTarget{host: host, port: port, scheme: "http"}, path, creq.Header, body)
 		if err != nil {
 			log.Printf("[socks5] plain upstream failed: %v", err)
 			fmt.Fprintf(conn, "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
@@ -1245,7 +1295,7 @@ func (ca *localCA) serveSocks5Conn(conn net.Conn) {
 		if creq.Body != nil {
 			body, _ = io.ReadAll(io.LimitReader(creq.Body, 32<<20))
 		}
-		raw, err := forwardUpstream(ca.resolver, ca.pool, ca.fingerprint, ca.echFallback, creq.Method, dialTarget{host: host, port: port}, path, creq.Header, body)
+		raw, err := forwardUpstream(ca.resolver, ca.pool, ca.fingerprint, ca.echFallback, ca.dnsFallback, creq.Method, dialTarget{host: host, port: port}, path, creq.Header, body)
 		if err != nil {
 			log.Printf("[socks5] upstream failed: %v", err)
 			fmt.Fprintf(tconn, "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
@@ -1299,7 +1349,7 @@ func Run(cfg Config) error {
 		dohURLs = []string{cfg.DoHURL}
 	}
 	r := newDohResolver(dohURLs)
-	ca, err := loadOrCreateCA(cfg.CAPath, caKeyPath(cfg), r, cfg.Fingerprint, cfg.ECHFallback, cfg.MaxConcurrent)
+	ca, err := loadOrCreateCA(cfg.CAPath, caKeyPath(cfg), r, cfg.Fingerprint, cfg.ECHFallback, cfg.DNSFallback, cfg.MaxConcurrent)
 	if err != nil {
 		return fmt.Errorf("ca: %w", err)
 	}

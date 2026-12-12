@@ -47,6 +47,15 @@ jobs:
           else
             echo "systemd-analyze 不可用，跳过"
           fi
+      - name: 协议级 e2e（启动节点后测三种代理模式）
+        run: |
+          go build -ldflags "-X main.version=ci-e2e" -o /tmp/echproxy ./cmd/echproxy
+          /tmp/echproxy -listen 127.0.0.1:10090 -ca /tmp/echproxy-e2e/ca.pem > /tmp/echproxy.log 2>&1 &
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:10090/healthz >/dev/null 2>&1; then echo ready; break; fi
+            sleep 1
+          done
+          node e2e/proxy-smoke.mjs http://127.0.0.1:10090
       - name: 全新环境验收（干净目录走完整链路）
         run: ./deploy/scripts/verify-fresh.sh
       - name: 版本号可注入

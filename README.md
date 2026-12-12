@@ -114,6 +114,33 @@ moli fetch --http-proxy http://127.0.0.1:10090 --ca-cert run/ca.pem <url>
 
 CA 持久化在 `run/ca.pem`（重启不换 CA）；也可 `curl http://127.0.0.1:10090/ca.pem -o run/ca.pem` 下载分发。
 
+### 已知兼容问题：uTLS v1.8.2 + Go 1.26 的 ECH provider 验证
+
+**现象**：对部分 ECH provider（实测 Cloudflare 的 `cloudflare-ech.com`）握手失败：
+
+```
+tls: invalid signature by the server certificate: ECDSA verification failure
+```
+
+**原因**：uTLS 在 **ECH 被拒绝/重试路径**会强制验证 ECH provider 证书，且该路径**忽略 `InsecureSkipVerify`**（见 uTLS `common.go` 的 `EncryptedClientHelloRejectionVerify` 注释）。Go 1.26 的 x509 验证对这类 ECDSA 证书失败。
+
+**处理**：节点默认开启两个兜底（`-ech-fallback`、`-dns-fallback`，均可用同名开关关闭）：
+
+| 开关 | 作用 | 触发场景 |
+|------|------|---------|
+| `-ech-fallback` | ECH 全失败 → 清掉 ECH 再用明文 SNI TLS 重试 | ECH provider 验证失败 |
+| `-dns-fallback` | DoH 的 IP 全失败 → 用系统 DNS 解析的 IP 再试一轮 | DoH 端点返回被污染的假 IP |
+
+> ECH 仍是首选（对 SNI 阻断的站必需），兜底只在 ECH 确实失败时触发，不影响正常路径。
+
+### 协议级 e2e 测试
+
+```bash
+make e2e        # 需先启动节点；测 /healthz、/ca.pem、绝对 URI 代理、CONNECT 隧道 + TLS、SOCKS5 握手
+```
+
+脚本在 `e2e/proxy-smoke.mjs`，CI 里会先起一个临时节点再跑。
+
 ### 嗅探器：判断站点适合哪种访问方式
 
 ```bash

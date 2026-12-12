@@ -48,6 +48,7 @@ func main() {
 	flag.StringVar(&cfg.Fingerprint, "fingerprint", cfg.Fingerprint, "上游 TLS 指纹: stdlib | chrome | firefox")
 	flag.StringVar(&cfg.SocksListen, "socks", cfg.SocksListen, "SOCKS5 单独监听地址（空则 SOCKS 与 HTTP 同端口复用）")
 	flag.BoolVar(&cfg.ECHFallback, "ech-fallback", cfg.ECHFallback, "ECH 握手失败时降级明文 SNI TLS")
+	flag.BoolVar(&cfg.DNSFallback, "dns-fallback", cfg.DNSFallback, "DoH 的 IP 全握手失败时用系统 DNS 再试一轮（应对 DoH 返回污染 IP）")
 	flag.IntVar(&cfg.MaxConcurrent, "max-concurrent", cfg.MaxConcurrent, "并发上游上限（0=不限）")
 	flag.Parse()
 

@@ -190,3 +190,31 @@ func buildDNSPayload() []byte {
 	b = append(b, svcb...)
 	return b
 }
+
+func TestDefaultConfigFallbacks(t *testing.T) {
+	c := DefaultConfig()
+	// ECH 兜底与系统 DNS 兜底都应默认开启：
+	//  - ECH: uTLS v1.8.2 + Go 1.26 下 Cloudflare ECH provider 证书验证失败
+	//  - DNS: 部分 DoH 端点返回被污染的假 IP
+	if !c.ECHFallback {
+		t.Error("ECHFallback should default to true")
+	}
+	if !c.DNSFallback {
+		t.Error("DNSFallback should default to true")
+	}
+}
+
+func TestSystemResolveIPs(t *testing.T) {
+	ips, err := systemResolveIPs("example.com")
+	if err != nil {
+		t.Skipf("system DNS unavailable: %v", err)
+	}
+	if len(ips) == 0 {
+		t.Skip("no A record via system DNS")
+	}
+	for _, ip := range ips {
+		if ip == "" || ip == "0.0.0.0" {
+			t.Errorf("bad IP: %q", ip)
+		}
+	}
+}

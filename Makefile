@@ -11,7 +11,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X main.version=$(VERSION)
 GO      ?= go
 
-.PHONY: all build test vet fmt fmt-check check clean run release docker help
+.PHONY: all build test e2e vet fmt fmt-check check clean run release docker help
 
 all: build
 
@@ -39,6 +39,11 @@ check: fmt-check vet test
 
 clean:
 	rm -rf run dist
+
+## e2e: 协议级端到端测试（需先启动节点）
+e2e:
+	@command -v node >/dev/null 2>&1 || { echo "需要 node"; exit 1; }
+	node e2e/proxy-smoke.mjs http://127.0.0.1:10090
 
 ## run: 本地启动节点
 run: build
