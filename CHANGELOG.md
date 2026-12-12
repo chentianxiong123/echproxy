@@ -26,10 +26,11 @@
 ### 安全（Security）
 - **CA 私钥曾误提交进 Git 历史**：已停止跟踪 `run/` + `git filter-repo` 清历史 + 强推 + **轮换 CA**（旧私钥作废）
 
-## [0.1.0] — 2026-12-12
+## [0.1.0] — 2026-12-13
 
 ### 新增（Added）
-- 初始版本：DoH 解析真实 IP + ECH 加密 SNI + uTLS 浏览器指纹（chrome/firefox）+ h2 上游连接池
+- DoH 解析真实 IP + ECH 加密 SNI + uTLS 浏览器指纹（chrome/firefox）+ h2 上游连接池
+- 三种代理模式：CONNECT 隧道（浏览器）、绝对 URI（Node/Bun fetch）、SOCKS5
 
 [Unreleased]: https://github.com/chentianxiong123/echproxy/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/chentianxiong123/echproxy/releases/tag/v0.1.0
