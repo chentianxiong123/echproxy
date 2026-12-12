@@ -29,6 +29,10 @@ jobs:
         run: go vet ./...
       - name: go test
         run: go test ./...
+      - name: 依赖漏洞扫描（govulncheck，阻断式）
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...
       - name: systemd 单元模板语法正确
         run: |
           tmp=$(mktemp -d)
