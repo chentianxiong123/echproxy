@@ -134,3 +134,7 @@ CA 持久化在 `run/ca.pem`（重启不换 CA）；也可 `curl http://127.0.0.
 - Go 1.26+（标准库 `crypto/tls` 内置 ECH）
 - `github.com/refraction-networking/utls` v1.8.2（浏览器 ClientHello 指纹 + ECH）
 - `golang.org/x/net`（http2）
+
+## License
+
+当前**未指定开源许可证**（私有自用项目）。如需分发或二次使用，请先与作者确认授权。

@@ -26,12 +26,17 @@ jobs:
         run: go vet ./...
       - name: go test
         run: go test ./...
-      - name: systemd 单元模板可渲染（占位符替换后能被 systemd 解析）
+      - name: systemd 单元模板语法正确
         run: |
           tmp=$(mktemp -d)
           sed -e "s|@ECH_DIR@|$PWD|g" deploy/systemd/echproxy.service > "$tmp/echproxy.service"
           if command -v systemd-analyze >/dev/null 2>&1; then
+            # ExecStart 指向的二进制此时可能不存在，先造可执行占位再验语法
+            mkdir -p "$PWD/run"
+            printf '#!/bin/sh\nexit 0\n' > "$PWD/run/echproxy"
+            chmod +x "$PWD/run/echproxy"
             systemd-analyze verify "$tmp/echproxy.service"
+            rm -f "$PWD/run/echproxy"
           else
             echo "systemd-analyze 不可用，跳过"
           fi
