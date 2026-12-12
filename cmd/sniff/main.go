@@ -47,6 +47,7 @@ var (
 	proxyURL  = flag.String("proxy", "", "测试用的代理（echproxy 或 mihomo 节点）")
 	caCert    = flag.String("ca", "", "本地 CA（测 echproxy 时用）")
 	jsonOut   = flag.String("json", "", "输出 JSON 文件")
+	annoOut   = flag.String("annotations", "", "输出 mysearch 标注文件（JSON map：url -> {mode, note}）")
 	workers   = flag.Int("workers", 6, "并发探测数（别太高，别把人家打爆）")
 	timeoutMs = flag.Int("timeout", 25000, "单站超时毫秒")
 )
@@ -97,6 +98,29 @@ func main() {
 		out, _ := json.MarshalIndent(results, "", "  ")
 		os.WriteFile(*jsonOut, out, 0644)
 		fmt.Printf("\nJSON written to %s\n", *jsonOut)
+	}
+	if *annoOut != "" {
+		// mysearch 可直接消费的标注格式：{"https://host": {"mode":"...","note":"..."}}
+		anno := map[string]map[string]string{}
+		for _, r := range results {
+			if r.Recommended == "blocked" {
+				continue // 不可用的站不标注（mysearch 默认按 direct 处理即可）
+			}
+			note := r.Challenge
+			if r.Direct != "" && r.Proxied != "" {
+				note = fmt.Sprintf("%s；直连: %s；代理: %s", r.Challenge, r.Direct, r.Proxied)
+			}
+			anno[strings.TrimRight(r.URL, "/")] = map[string]string{
+				"mode": r.Recommended,
+				"note": note,
+			}
+		}
+		out, _ := json.MarshalIndent(anno, "", "  ")
+		if err := os.WriteFile(*annoOut, out, 0644); err != nil {
+			fmt.Fprintf(os.Stderr, "write annotations: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("annotations written to %s (%d entries)\n", *annoOut, len(anno))
 	}
 }
 

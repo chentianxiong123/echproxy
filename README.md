@@ -144,10 +144,23 @@ make e2e        # 需先启动节点；测 /healthz、/ca.pem、绝对 URI 代�
 ### 嗅探器：判断站点适合哪种访问方式
 
 ```bash
-./run/sniff -list instances.txt -proxy http://127.0.0.1:10090 -ca run/ca.pem -json out.json
+./run/sniff -list instances.txt -proxy http://127.0.0.1:10090 -ca run/ca.pem \
+             -json out.json -annotations annotations.json
 ```
 
 输出每站的 ECH 支持、直连/代理可达性、挑战类型与推荐方式（`ech+moli` / `mihomo` / `direct` / `blocked`）。
+
+**`-annotations` 输出可直接给 mysearch 用**（闭环，无需改代码/重新编译）：
+
+```json
+{
+  "https://priv.au": { "mode": "ech+moli", "note": "none；直连: fail...；代理: 200 (8187 bytes)" },
+  "https://xka.cz":  { "mode": "direct",   "note": "none；直连: 200 (8026 bytes)；代理: 200 (8026 bytes)" }
+}
+```
+
+mysearch 侧指定路径（环境变量 `MYSEARCH_ANNOTATIONS` 或实例 `extra.annotations_file`），
+外部标注**优先于** mysearch 内置的 knownModes，5 分钟内生效。
 
 ## 已知局限
 

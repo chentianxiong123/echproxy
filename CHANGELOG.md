@@ -8,7 +8,14 @@
 - **DNS 压缩指针循环 → 栈溢出崩溃节点**：`readDNSName` 的 `visited` map 原来在**每次递归调用内新建**，自检形同虚设；畸形 DNS 响应（指针自指/互指）会无限递归 → `fatal error: stack overflow` → 节点进程崩溃。修复：`visited` 跨递归共享
 - **SVCB 压缩指针 → ECH 漏检**：解析 HTTPS(SVCB) 记录时只把 `rdata` 切片传给 name 解析器，而 SVCB 的 target name 若是压缩指针，其偏移**相对整个 DNS 消息** → 在切片内解析越界 → 整条记录被静默跳过 → 拿不到 ECH 配置（节点会降级成明文 SNI，随即被 SNI 阻断）。修复：以整个响应为缓冲区解析 name，再把位置换算回 rdata 内偏移
 
+### 固定（Fixed）
+- **ECH provider 证书验证失败导致整站不可用**：uTLS v1.8.2 + Go 1.26 下，Cloudflare 的 ECH provider（`cloudflare-ech.com`）证书验证报 `ECDSA verification failure`（uTLS 在 ECH 路径忽略 `InsecureSkipVerify`）。修复：`-ech-fallback` 改为**默认开启** —— ECH 全失败时降级明文 SNI TLS
+- **DoH 返回污染 IP 导致 502**：部分 DoH 端点给 example.com 返回 `162.159.160.x` 等非真实边缘节点（系统 DNS 是 `104.20.23.154`），节点正确拒绝伪造证书但整站不可用。修复：新增 `-dns-fallback`（默认开启）—— DoH 的 IP 全握手失败时用系统 DNS 解析的 IP 再试一轮
+
 ### 新增（Added）
+- **系统 DNS 兜底** `-dns-fallback`：应对 DoH 端点返回被审查/污染的假 IP
+- **协议级 e2e 测试** `e2e/proxy-smoke.mjs`：`/healthz`、`/ca.pem`、绝对 URI 代理、CONNECT 隧道 + TLS 校验、SOCKS5 握手；CI 里会起临时节点跑
+- **嗅探器输出 mysearch 标注文件** `sniff -annotations`：格式为 `{"url":{"mode","note"}}`，mysearch 直接消费（优先于内置标注，5 分钟生效）
 - **站点访问方式嗅探器** `cmd/sniff`：输出每站的 ECH 支持、直连/代理可达性、挑战类型（metarefresh / pow / captcha / none）与推荐方式（`ech+moli` / `mihomo` / `direct` / `blocked`）；支持 `-json` 输出供 mysearch 导入
 - **绝对 URI 正向代理**：客户端发 `GET https://host/path`，节点内部 DoH+ECH 抓取后返回（Node/Bun fetch 可直接用，无需信任本地 CA）
 - **多 DoH 端点**：`-doh` 可逗号分隔多个，查询失败自动切换（附失败计数）
