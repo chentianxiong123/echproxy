@@ -5,6 +5,9 @@ on:
     branches: [master, main]
   pull_request:
   workflow_dispatch:
+  schedule:
+    # 每天一次：捕捉环境漂移
+    - cron: "43 3 * * *"
 
 permissions:
   contents: read
@@ -40,6 +43,8 @@ jobs:
           else
             echo "systemd-analyze 不可用，跳过"
           fi
+      - name: 全新环境验收（干净目录走完整链路）
+        run: ./deploy/scripts/verify-fresh.sh
       - name: 版本号可注入
         run: |
           go build -ldflags "-X main.version=ci-test" -o /tmp/echproxy ./cmd/echproxy
