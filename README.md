@@ -60,7 +60,7 @@ curl -x http://127.0.0.1:10090 https://example.com/
 ## Go 库用法
 
 ```go
-import "github.com/chentianxiong123/chrootctl-app-ci" // module 名为仓库全路径
+import "github.com/chentianxiong123/echproxy" // module 名为仓库全路径
 
 cfg := echproxy.DefaultConfig()
 cfg.Fingerprint = "chrome"

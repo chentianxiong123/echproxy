@@ -1,4 +1,4 @@
-module github.com/chentianxiong123/chrootctl-app-ci
+module github.com/chentianxiong123/echproxy
 
 go 1.26.0
 

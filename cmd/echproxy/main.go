@@ -18,7 +18,7 @@ import (
 	"log"
 	"strings"
 
-	"github.com/chentianxiong123/chrootctl-app-ci"
+	"github.com/chentianxiong123/echproxy"
 )
 
 type dohList []string
