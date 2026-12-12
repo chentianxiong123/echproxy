@@ -68,6 +68,29 @@ cfg.DoHURLs = []string{"https://edge.1molchuan.top/linuxdo"}
 err := echproxy.Run(cfg) // 阻塞运行
 ```
 
+## Anubis 挑战分型（为什么 echproxy 之外还需要一层求解）
+
+部分 SearXNG 公共实例挂了 **Anubis**（TecharoHQ 开源反爬）。它不是一种挑战，是一个框架，按 `algorithm` 分型：
+
+| 类型 | 机制 | 谁能过 |
+|------|------|--------|
+| **metarefresh** | 挑战页 202 + `Refresh: 2; url=...pass-challenge?challenge=...&id=...&redir=...`。等 2 秒后访问该 URL 即发 `techaro.lol-anubis-auth` cookie（7 天，Ed25519 签名，绑定 IP） | 纯 HTTP 三步（GET → 等 → pass-challenge），**不需要浏览器、不需要算力** |
+| **fast / slow (PoW)** | 浏览器 Web Worker 并行暴破 `SHA256(randomData+nonce)`，前导零达标（难度 4≈6.5万次，6≈1670万次） | 必须能跑 JS + Web Crypto 的真浏览器（moli） |
+
+**关键分工**：挑战只是第一道门。SearXNG 内容层还查 TLS 指纹 —— curl/python 带上 cookie 仍会被 429（实测所有公共实例对裸 curl 均 429）。完整链路缺一不可：
+
+```
+第 1 步（过挑战）: 纯 HTTP 拿 cookie（metarefresh 三步 / PoW 由 moli 算）
+第 2 步（过内容门）: moli 带 --cookie <auth> 用真浏览器指纹访问 → 拿到真实结果
+```
+
+- echproxy 负责网络层（DoH+ECH+指纹），不解应用层挑战；
+- **metarefresh 的求解适合放在调用方**（search 层）：遇 202 先纯 HTTP 过挑战，再把 cookie 交给 moli。moli 自己等结果页永远等不到（页面停在挑战页）。
+- PoW 型（priv.au Portico）则相反：moli 里直接算完，不需要分离。
+
+实测（searx.oloke.xyz，metarefresh）：纯 HTTP 拿 cookie → `moli --cookie <auth>` 搜 → 10 条结果 ✅；
+curl 带同一 cookie → 429 ❌ —— 证明第二道门是**指纹**，不是 cookie 本身。
+
 ## 已知局限
 
 - **站点必须支持 ECH**（DoH HTTPS 记录含 `ech=` 参数）。无 ECH 的站只能连上但拿不到加密 SNI；纯 TLS 指纹风控的站可能仍拦。
