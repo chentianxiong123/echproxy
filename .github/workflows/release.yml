@@ -33,7 +33,7 @@ jobs:
               -o "dist/echproxy-${t%/*}-${t#*/}" ./cmd/echproxy || exit 1
           done
       - name: create release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: dist/*
           generate_release_notes: true
