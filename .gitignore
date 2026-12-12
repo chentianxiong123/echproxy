@@ -4,3 +4,6 @@ dist/
 *.pem
 *.log
 *.pid
+
+# 交叉编译产物
+echproxy-linux-*
