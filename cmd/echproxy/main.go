@@ -2,10 +2,10 @@
 //
 // 用法:
 //
-//	echproxy -listen 127.0.0.1:10090 -doh https://edge.1molchuan.top/linuxdo -ca /tmp/echproxy/ca.pem -fingerprint chrome
+//	echproxy -listen 127.0.0.1:10090 -doh https://edge.1molchuan.top/linuxdo -ca ~/.local/share/echproxy/ca.pem -fingerprint chrome
 //
 // 两种代理模式：
-//  1. CONNECT 隧道（浏览器）：moli fetch --http-proxy http://127.0.0.1:10090 --ca-cert /tmp/echproxy/ca.pem <url>
+//  1. CONNECT 隧道（浏览器）：moli fetch --http-proxy http://127.0.0.1:10090 --ca-cert ~/.local/share/echproxy/ca.pem <url>
 //  2. 绝对 URI 正向代理（Node/Bun fetch 等）：GET https://host/path → 节点内部抓取并返回
 //
 // 管理端点：GET /healthz、GET /ca.pem（CA 证书下载）。CA 持久化在 -ca 与 -cakey

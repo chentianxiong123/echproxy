@@ -31,10 +31,10 @@ echproxy (Go 代理节点)
 go build -o echproxy ./cmd/echproxy
 
 # 启动（Chrome 指纹为例）
-./echproxy -listen 127.0.0.1:10090 -fingerprint chrome -ca /tmp/echproxy/ca.pem
+./echproxy -listen 127.0.0.1:10090 -fingerprint chrome -ca ~/.local/share/echproxy/ca.pem
 
 # 浏览器 (moli)
-moli fetch --http-proxy http://127.0.0.1:10090 --ca-cert /tmp/echproxy/ca.pem <url>
+moli fetch --http-proxy http://127.0.0.1:10090 --ca-cert ~/.local/share/echproxy/ca.pem <url>
 
 # 普通客户端（绝对 URI，无需 CA）
 curl -x http://127.0.0.1:10090 https://example.com/
@@ -46,7 +46,7 @@ curl -x http://127.0.0.1:10090 https://example.com/
 |------|------|------|
 | `-listen` | `127.0.0.1:10090` | 监听地址 |
 | `-doh` | `https://edge.1molchuan.top/linuxdo` | DoH 端点，可逗号分隔多个（故障切换） |
-| `-ca` | `/tmp/echproxy/ca.pem` | 本地 CA 证书路径（持久化复用） |
+| `-ca` | `~/.local/share/echproxy/ca.pem` | 本地 CA 证书路径（持久化复用；默认 `$XDG_DATA_HOME/echproxy/ca.pem` 或 `~/.local/share/echproxy/ca.pem`） |
 | `-cakey` | 同目录 `ca-key.pem` | CA 私钥路径 |
 | `-fingerprint` | `stdlib` | 上游 TLS 指纹：`stdlib` / `chrome` / `firefox` |
 

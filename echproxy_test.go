@@ -2,6 +2,7 @@ package echproxy
 
 import (
 	"encoding/binary"
+	"strings"
 	"testing"
 
 	utls "github.com/refraction-networking/utls"
@@ -135,6 +136,17 @@ func TestMkSem(t *testing.T) {
 	case s <- struct{}{}:
 		t.Error("semaphore should block at capacity")
 	default:
+	}
+}
+
+func TestDefaultCAPathPersistent(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", "/custom/data")
+	if got := DefaultConfig().CAPath; got != "/custom/data/echproxy/ca.pem" {
+		t.Errorf("XDG CAPath = %q", got)
+	}
+	t.Setenv("XDG_DATA_HOME", "")
+	if got := DefaultConfig().CAPath; strings.HasPrefix(got, "/tmp/") || !strings.HasSuffix(got, "/echproxy/ca.pem") {
+		t.Errorf("default CAPath should be persistent, got %q", got)
 	}
 }
 

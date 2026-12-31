@@ -86,12 +86,23 @@ type Config struct {
 	DNSFallback bool
 }
 
+// defaultCAPath 返回持久化的 CA 证书路径（绝不放在 /tmp 这类临时目录）。
+func defaultCAPath() string {
+	if xdg := os.Getenv("XDG_DATA_HOME"); xdg != "" {
+		return filepath.Join(xdg, "echproxy", "ca.pem")
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		return filepath.Join(home, ".local", "share", "echproxy", "ca.pem")
+	}
+	return "/var/lib/echproxy/ca.pem"
+}
+
 // DefaultConfig 返回默认配置
 func DefaultConfig() Config {
 	return Config{
 		ListenAddr:  "127.0.0.1:10090",
 		DoHURL:      "https://edge.1molchuan.top/linuxdo",
-		CAPath:      "/tmp/echproxy/ca.pem",
+		CAPath:      defaultCAPath(),
 		CAKeyPath:   "",
 		Fingerprint: "stdlib",
 		SocksListen: "",

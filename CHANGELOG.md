@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [0.1.2] — 2026-12-31
+
+### 修复（Fixed）
+- **默认 CA 路径从 `/tmp` 改为持久化目录**：默认 `CAPath` 改为 `$XDG_DATA_HOME/echproxy/ca.pem`，未设置时为 `~/.local/share/echproxy/ca.pem`（无法取 home 时回落 `/var/lib/echproxy/ca.pem`）；避免重启/清 `/tmp` 后 CA 变化导致客户端信任失效。
+
+
 ## [0.1.1] — 2026-12-31
 
 ### 修复（Fixed）
