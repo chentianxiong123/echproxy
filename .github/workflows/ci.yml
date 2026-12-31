@@ -29,6 +29,8 @@ jobs:
         run: go vet ./...
       - name: go test
         run: go test ./...
+      - name: third_party/utls 回归测试
+        run: (cd third_party/utls && go test .)
       - name: 依赖漏洞扫描（govulncheck，阻断式）
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@latest
