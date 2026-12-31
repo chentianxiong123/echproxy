@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.1.1] — 2026-12-31
+
 ### 修复（Fixed）
 - **Chrome/Firefox 指纹 + ECH 握手失败**：修复 `third_party/utls` 的 `certificateMsgTLS13` 丢失原始线上字节导致 TLS 1.3 `CertificateVerify` 验签失败的问题；同时给 Firefox ClientHello spec 补 ECH 占位扩展。`chrome` / `firefox` / `stdlib` 三种指纹均可正常 ECH。
 ### 固定（Fixed）
