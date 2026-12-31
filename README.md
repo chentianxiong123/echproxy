@@ -114,24 +114,18 @@ moli fetch --http-proxy http://127.0.0.1:10090 --ca-cert run/ca.pem <url>
 
 CA 持久化在 `run/ca.pem`（重启不换 CA）；也可 `curl http://127.0.0.1:10090/ca.pem -o run/ca.pem` 下载分发。
 
-### 已知兼容问题：uTLS v1.8.2 + Go 1.26 的 ECH provider 验证
+### ECH + 浏览器 TLS 指纹（Chrome / Firefox）
 
-**现象**：对部分 ECH provider（实测 Cloudflare 的 `cloudflare-ech.com`）握手失败：
+uTLS v1.8.2 在 TLS 1.3 ECH 下有一个 transcript bug：ECH 的 inner ClientHello 不包含
+`compress_certificate` 扩展，服务器会返回未压缩的 Certificate；uTLS 的
+`certificateMsgTLS13` 解析后丢了原始线上字节，重算 transcript 时又用结构体重新 marshal
+（扩展顺序/字段与线上不一致）→ `CertificateVerify` 报 `invalid signature by the server certificate`。
 
-```
-tls: invalid signature by the server certificate: ECDSA verification failure
-```
+本仓库在 `third_party/utls` 内置了修复补丁（保留 `certificateMsgTLS13.original` 原始字节，
+`transcriptMsg` 优先使用原始字节），并在 Firefox spec 缺省时补 ECH 占位扩展。
+`stdlib` / `chrome` / `firefox` 三种指纹现在都能正常使用 ECH + DoH + TLS 指纹。
 
-**原因**：uTLS 在 **ECH 被拒绝/重试路径**会强制验证 ECH provider 证书，且该路径**忽略 `InsecureSkipVerify`**（见 uTLS `common.go` 的 `EncryptedClientHelloRejectionVerify` 注释）。Go 1.26 的 x509 验证对这类 ECDSA 证书失败。
-
-**处理**：节点默认开启两个兜底（`-ech-fallback`、`-dns-fallback`，均可用同名开关关闭）：
-
-| 开关 | 作用 | 触发场景 |
-|------|------|---------|
-| `-ech-fallback` | ECH 全失败 → 清掉 ECH 再用明文 SNI TLS 重试 | ECH provider 验证失败 |
-| `-dns-fallback` | DoH 的 IP 全失败 → 用系统 DNS 解析的 IP 再试一轮 | DoH 端点返回被污染的假 IP |
-
-> ECH 仍是首选（对 SNI 阻断的站必需），兜底只在 ECH 确实失败时触发，不影响正常路径。
+> `-ech-fallback` / `-dns-fallback` 仍默认开启：ECH 仍为首选，只有在 ECH/IP 确实失败时才降级。
 
 ### 部署链路验收
 

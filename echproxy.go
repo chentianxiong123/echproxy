@@ -602,14 +602,17 @@ func utlsID(fingerprint string) (utls.ClientHelloID, bool) {
 	}
 }
 
-// utlsForceALPN 把 spec 里的 ALPN 扩展替换为指定列表
-func utlsForceALPN(exts []utls.TLSExtension, alpn []string) []utls.TLSExtension {
-	for i, e := range exts {
-		if _, ok := e.(*utls.ALPNExtension); ok {
-			exts[i] = &utls.ALPNExtension{AlpnProtocols: alpn}
+// ensureECHExtension 确保开启 ECH 时 spec 里有 EncryptedClientHelloExtension 占位扩展。
+func ensureECHExtension(exts []utls.TLSExtension, enabled bool) []utls.TLSExtension {
+	if !enabled {
+		return exts
+	}
+	for _, ext := range exts {
+		if _, ok := ext.(utls.EncryptedClientHelloExtension); ok {
+			return exts
 		}
 	}
-	return exts
+	return append(exts, utls.BoringGREASEECH())
 }
 
 // dialECH 用 DoH 解析真实 IP + ECH 握手，连到目标站。
@@ -704,40 +707,31 @@ func dialOneECH(domain, ip, port string, ech []byte, fingerprint string) (net.Co
 	target := net.JoinHostPort(ip, port)
 
 	if id, ok := utlsID(fingerprint); ok {
-		// uTLS：浏览器 JA3/JA4 指纹 + 真 ECH
+		// uTLS：浏览器 JA3/JA4 指纹 + 真 ECH。
 		cfg := &utls.Config{
 			ServerName:                     domain,
 			InsecureSkipVerify:             true,
-			NextProtos:                     []string{"http/1.1"},
+			NextProtos:                     []string{"http/1.1", "h2"},
 			EncryptedClientHelloConfigList: ech,
 		}
 		raw, err := dialer.Dial("tcp", target)
 		if err != nil {
 			return nil, false, fmt.Errorf("dial %s(%s): %w", domain, ip, err)
 		}
-		// Chrome/Firefox parrot 默认 ALPN 含 h2，服务器会回 HTTP/2 帧；
-		// 本节点只解析 HTTP/1.1，故把 ALPN 限制为 http/1.1。
-		// 注意：必须用原生 parrot ID（HelloChrome_xxx）而非 HelloCustom，
-		// 否则 uTLS 无法正确计算 ECH outer/inner 长度
-		// （见 uTLS PR #432: build the inner ClientHello of a custom spec from the spec）。
-		// 先取 spec 并改 ALPN，再用 ApplyPreset 装载到 UConn
 		spec, serr := utls.UTLSIdToSpec(id)
 		if serr != nil {
 			raw.Close()
 			return nil, false, fmt.Errorf("utls spec %s: %w", domain, serr)
 		}
-		spec.Extensions = utlsForceALPN(spec.Extensions, []string{"http/1.1"})
+		// Firefox 等 spec 默认没有 ECH 占位扩展；开启 ECH 时补一个，供
+		// computeAndUpdateOuterECHExtension 替换为真实的 outer ECH 扩展。
+		spec.Extensions = ensureECHExtension(spec.Extensions, len(ech) > 0)
+		// 保留原生 parrot 的 ALPN 与扩展顺序（h2 由 forwardHTTP2 处理），不强行改成 http/1.1。
 		uconn := utls.UClient(raw, cfg, utls.HelloCustom)
 		if err := uconn.ApplyPreset(&spec); err != nil {
 			raw.Close()
 			return nil, false, fmt.Errorf("apply preset %s: %w", domain, err)
 		}
-		// ApplyPreset 会把 spec 的 ALPN 写回 config（Chrome parrot 默认 h2），
-		// 这里强制回 http/1.1（节点只解析 HTTP/1.1）。
-		cfg.NextProtos = []string{"http/1.1"}
-		uconn.HandshakeState.Hello.AlpnProtocols = []string{"http/1.1"}
-		// ApplyPreset 后把 ClientHelloID 改回原生 ID，避免 ECH outer/inner 长度计算失败
-		uconn.ClientHelloID = id
 		if err := uconn.Handshake(); err != nil {
 			raw.Close()
 			return nil, false, fmt.Errorf("utls handshake %s(%s): %w", domain, ip, err)

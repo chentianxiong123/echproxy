@@ -2,7 +2,6 @@ module github.com/chentianxiong123/echproxy
 
 go 1.26.0
 
-// 工具链：1.26.5 有 net/http / crypto/x509 漏洞（govulncheck），最低需 1.26.12
 toolchain go1.26.12
 
 require (
@@ -17,3 +16,5 @@ require (
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 )
+
+replace github.com/refraction-networking/utls => ./third_party/utls

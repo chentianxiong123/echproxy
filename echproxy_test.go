@@ -147,15 +147,35 @@ func TestCAKeyPath(t *testing.T) {
 	}
 }
 
-func TestUTLSForceALPN(t *testing.T) {
-	in := []utls.TLSExtension{&utls.ALPNExtension{AlpnProtocols: []string{"h2", "http/1.1"}}}
-	out := utlsForceALPN(in, []string{"http/1.1"})
-	alpn, ok := out[0].(*utls.ALPNExtension)
-	if !ok {
-		t.Fatalf("expected ALPN extension, got %T", out[0])
+func TestEnsureECHExtension(t *testing.T) {
+	hasECH := func(exts []utls.TLSExtension) int {
+		n := 0
+		for _, e := range exts {
+			if _, ok := e.(utls.EncryptedClientHelloExtension); ok {
+				n++
+			}
+		}
+		return n
 	}
-	if len(alpn.AlpnProtocols) != 1 || alpn.AlpnProtocols[0] != "http/1.1" {
-		t.Errorf("alpn = %v", alpn.AlpnProtocols)
+	ff, err := utls.UTLSIdToSpec(utls.HelloFirefox_99)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := ensureECHExtension(ff.Extensions, true)
+	if hasECH(got) != 1 {
+		t.Errorf("firefox ECH ext count = %d, want 1", hasECH(got))
+	}
+	chrome, err := utls.UTLSIdToSpec(utls.HelloChrome_133)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = ensureECHExtension(chrome.Extensions, true)
+	if hasECH(got) != 1 {
+		t.Errorf("chrome ECH ext count = %d, want 1", hasECH(got))
+	}
+	got = ensureECHExtension(ff.Extensions, false)
+	if hasECH(got) != 0 {
+		t.Errorf("disabled ECH should not add extension, got %d", hasECH(got))
 	}
 }
 
